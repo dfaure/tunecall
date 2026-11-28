@@ -12,6 +12,7 @@ import {
     FilledButton,
     TonalButton,
     TextField,
+    Icons,
 } from "@material";
 
 struct SongResult {
@@ -330,6 +331,10 @@ component AddSongsColumn inherits VerticalLayout {
         // by this component for accessibility, never drawn.
         label: @tr("Search songs to add");
         placeholder-text: @tr("Search songs to add");
+        // Material TextField shows the trailing icon only when it has non-zero
+        // size, so an empty image hides the X until the user has typed.
+        trailing-icon: self.text != "" ? Icons.close : @image-url("");
+        trailing-icon-clicked => { self.text = ""; root.search(""); }
         edited(text) => { root.search(text); }
     }
     Rectangle {
@@ -700,14 +705,16 @@ export component AppWindow inherits Window {
                     spacing: 8px;
 
                     searchField := TextField {
-                        // TextField's root is a layout, so it would otherwise absorb
-                        // the column's spare height; keep it at its preferred height
-                        // and let resultsList take the rest.
+                        // TextField's root is a layout, so it would otherwise
+                        // absorb the column's spare height; keep it at its
+                        // preferred height and let resultsList take the rest.
                         vertical-stretch: 0;
                         // `label` is the visible (floating) hint; placeholder-text
                         // is only used by this component for accessibility.
                         label: @tr("Search songs");
                         placeholder-text: @tr("Search songs");
+                        trailing-icon: self.text != "" ? Icons.close : @image-url("");
+                        trailing-icon-clicked => { self.text = ""; root.search(""); }
                         edited(text) => { root.search(text); }
                     }
 
@@ -757,6 +764,8 @@ export component AppWindow inherits Window {
                                 label: "New setlist name";
                                 placeholder-text: "New setlist name";
                                 horizontal-stretch: 1;
+                                trailing-icon: self.text != "" ? Icons.close : @image-url("");
+                                trailing-icon-clicked => { self.text = ""; }
                             }
                             VerticalLayout {
                                 alignment: center;
@@ -848,6 +857,10 @@ export component AppWindow inherits Window {
                                 label: "Setlist name";
                                 text: root.editing-name;
                                 horizontal-stretch: 1;
+                                // Rust skips empty input, so clearing the field
+                                // to retype never wipes the stored name.
+                                trailing-icon: self.text != "" ? Icons.close : @image-url("");
+                                trailing-icon-clicked => { self.text = ""; }
                                 edited(text) => { root.rename-setlist(root.editing-index, text); }
                             }
                             if !root.setlist-editing : VerticalLayout {
