@@ -102,7 +102,7 @@ pub fn render_page(path: &str, index: u16, target_width: i32, invert: bool) -> R
         let height = bitmap.height() as u32;
         let mut rgba = bitmap.as_rgba_bytes();
         if invert {
-            for px in rgba.chunks_exact_mut(4) {
+            for px in rgba.as_chunks_mut::<4>().0 {
                 px[0] = 255 - px[0];
                 px[1] = 255 - px[1];
                 px[2] = 255 - px[2];
