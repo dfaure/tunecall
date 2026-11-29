@@ -1,6 +1,5 @@
 # TuneCall
 
-
 This application lets the user search a collection of (scanned) fake-book PDFs
 by song title and opens the matching book at the right page.
 
