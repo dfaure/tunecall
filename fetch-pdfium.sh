@@ -10,10 +10,11 @@
 #   iOS device arm64    -> ios/libpdfium-device.dylib    (Xcode embeds it in the .app)
 #
 # iOS note: bblanchon ships only a dynamic `libpdfium.dylib` for iOS (no static
-# `libpdfium.a`), so the app embeds the dylib in its bundle (Frameworks/) and
-# pdfium-render binds to it at runtime (see src/pdf.rs). The simulator and device
-# builds are different Mach-O binaries, so they're fetched separately and kept in
-# arch-suffixed files; the Xcode "Embed pdfium dylib" phase picks the right one.
+# `libpdfium.a`), so the app embeds the dylib in its bundle (as
+# Frameworks/pdfium.framework) and pdfium-render binds to it at runtime (see
+# src/pdf.rs). The simulator and device builds are different Mach-O binaries,
+# so they're fetched separately and kept in arch-suffixed files; the Xcode
+# "Embed pdfium framework" phase picks the right one.
 # The tgz layout also differs — the library is `lib/libpdfium.dylib`, not `.so`.
 #
 # Source: https://github.com/bblanchon/pdfium-binaries (PDFium, BSD-3-Clause).
@@ -61,7 +62,7 @@ if [[ "$target" == linux || "$target" == all ]]; then
 fi
 # `all` fetches the iOS *simulator* dylib (the dev-machine default). The device
 # dylib is a separate, larger download, fetched only when explicitly asked for
-# (or on demand by a device build's "Embed pdfium dylib" phase).
+# (or on demand by a device build's "Embed pdfium framework" phase).
 if [[ "$target" == ios || "$target" == ios-simulator || "$target" == all ]]; then
   fetch pdfium-ios-simulator-arm64 "${ROOT}/ios/libpdfium-simulator.dylib" libpdfium.dylib
 fi

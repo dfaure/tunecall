@@ -18,6 +18,9 @@
   full-bleed blue (Google applies the rounded-corner mask + shadow). Upload this
   in the Play Console; it is **not** packaged in the app.
 
+- **iOS app icon:** `ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png` —
+  1024×1024, no alpha, the logo on full-bleed blue (iOS applies the mask).
+
 ## Why these were regenerated
 
 The original `app/src/main/res/drawable/tunecall.png` (1024×1024) had a
@@ -40,6 +43,9 @@ magick bleed.png -fuzz 22% -fill none -draw "alpha 0,0 floodfill" -trim +repage 
 # 4. Adaptive foreground (logo centered at ~67% of a 432 canvas):
 magick logo.png -resize 290x290 -background none -gravity center -extent 432x432 \
   app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png
+# 5. iOS icon (logo at ~66% on solid blue, no alpha):
+magick -size 1024x1024 xc:"#08589D" \( logo.png -resize 680x680 \) -gravity center \
+  -composite -alpha off PNG24:ios/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 ```
 
 ## Optional polish (not done)

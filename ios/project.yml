@@ -2,7 +2,7 @@
 #   cd ios && xcodegen generate
 # then open TuneCall.xcodeproj, or build headless with xcodebuild (see
 # docs / the run steps). The pdfium dylib is fetched automatically at build
-# time if missing (see the "Embed pdfium dylib" phase), so no manual
+# time if missing (see the "Embed pdfium framework" phase), so no manual
 # `./fetch-pdfium.sh ios` step is required first.
 #
 # Signing is intentionally NOT configured here (this file is committed).
@@ -11,8 +11,6 @@
 #   xcodebuild ... -destination 'generic/platform=iOS' -allowProvisioningUpdates \
 #     DEVELOPMENT_TEAM=XXXXXXXXXX CODE_SIGN_STYLE=Automatic
 name: TuneCall
-options:
-  bundleIdPrefix: fr.davidfaure.tunecall
 settings:
   # Slint's build script (build_for_ios_with_cargo.bash) runs cargo from a
   # user script phase; Xcode's default script sandboxing would block it.
@@ -22,10 +20,22 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "16.0"
+    settings:
+      # Can't be changed after the first App Store upload.
+      PRODUCT_BUNDLE_IDENTIFIER: fr.davidfaure.tunecall
+      # iPad only. Once released, a device family can't be removed again.
+      TARGETED_DEVICE_FAMILY: "2"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      # CI passes the version from Cargo.toml; this one is only for local builds.
+      MARKETING_VERSION: "0.0.0"
+      # CI overrides this with an increasing build number (TestFlight needs one).
+      CURRENT_PROJECT_VERSION: "1"
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: TuneCall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Empty dict = default launch screen (a valid UILaunchScreen is required
         # for full-screen / iPad multitasking).
         UILaunchScreen: {}
@@ -44,9 +54,12 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-    # No clang-compiled sources: the executable is produced by cargo and the
-    # pdfium dylib is embedded, both via the script phases below.
-    sources: []
+    # No clang-compiled sources: the executable is produced by cargo and
+    # pdfium is embedded, both via the script phases below.
+    sources:
+      - Assets.xcassets
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     postCompileScripts:
       # The Rust executable is produced by cargo, not clang, so a post-compile
       # script builds it and drops it at the path Xcode expects. Run from the
@@ -56,30 +69,53 @@ targets:
         script: |
           cd "$SRCROOT/.." && ./ios/build_for_ios_with_cargo.bash tunecall
         outputFileLists: $TARGET_BUILD_DIR/$EXECUTABLE_PATH
-      # Embed pdfium in the bundle's Frameworks/ (src/pdf.rs binds to it there at
-      # runtime). It's git-ignored and produced by fetch-pdfium.sh, so fetch it if
-      # missing rather than silently shipping an app that can't render PDFs; a
-      # failed fetch (e.g. offline) aborts the build via `set -e`. The simulator
-      # and device need different Mach-O builds, picked here by PLATFORM_NAME. A
-      # physical device also rejects an unsigned embedded dylib, so device builds
-      # code-sign it with the app's identity (before Xcode seals the bundle).
-      - name: Embed pdfium dylib
+      # Embed pdfium as Frameworks/pdfium.framework (src/pdf.rs binds to it there
+      # at runtime): the App Store refuses a loose dylib in the bundle. The dylib
+      # is git-ignored and produced by fetch-pdfium.sh, so fetch it if missing
+      # rather than silently shipping an app that can't render PDFs; a failed
+      # fetch (e.g. offline) aborts the build via `set -e`. The simulator and
+      # device need different Mach-O builds, picked here by PLATFORM_NAME. Xcode
+      # doesn't sign code that a script phase adds, so sign it here (before Xcode
+      # seals the bundle) with the app's identity, or ad-hoc when there's none.
+      - name: Embed pdfium framework
         script: |
           set -euo pipefail
           case "$PLATFORM_NAME" in
-            *simulator) VARIANT=simulator ;;
-            *)          VARIANT=device ;;
+            *simulator) VARIANT=simulator PLATFORM=iPhoneSimulator ;;
+            *)          VARIANT=device PLATFORM=iPhoneOS ;;
           esac
           DYLIB="$SRCROOT/libpdfium-$VARIANT.dylib"
           if [ ! -f "$DYLIB" ]; then
             echo "note: $(basename "$DYLIB") missing — running fetch-pdfium.sh ios-$VARIANT"
             "$SRCROOT/../fetch-pdfium.sh" "ios-$VARIANT"
           fi
-          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
-          mkdir -p "$DEST"
-          cp "$DYLIB" "$DEST/libpdfium.dylib"
-          if [ "$VARIANT" = device ] && [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
-            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$DEST/libpdfium.dylib"
+          FW="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/pdfium.framework"
+          rm -rf "$FW"
+          mkdir -p "$FW"
+          cp "$DYLIB" "$FW/pdfium"
+          install_name_tool -id @rpath/pdfium.framework/pdfium "$FW/pdfium"
+          cat > "$FW/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key><string>en</string>
+            <key>CFBundleExecutable</key><string>pdfium</string>
+            <key>CFBundleIdentifier</key><string>$PRODUCT_BUNDLE_IDENTIFIER.pdfium</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>CFBundleName</key><string>pdfium</string>
+            <key>CFBundlePackageType</key><string>FMWK</string>
+            <key>CFBundleShortVersionString</key><string>$MARKETING_VERSION</string>
+            <key>CFBundleVersion</key><string>$CURRENT_PROJECT_VERSION</string>
+            <key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
+            <key>MinimumOSVersion</key><string>$IPHONEOS_DEPLOYMENT_TARGET</string>
+          </dict>
+          </plist>
+          EOF
+          IDENTITY=-
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            IDENTITY="$EXPANDED_CODE_SIGN_IDENTITY"
           fi
+          codesign --force --sign "$IDENTITY" "$FW"
         outputFiles:
-          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/libpdfium.dylib
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/pdfium.framework/pdfium
