@@ -19,7 +19,7 @@ targets:
   TuneCall:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     settings:
       # Can't be changed after the first App Store upload.
       PRODUCT_BUNDLE_IDENTIFIER: fr.davidfaure.tunecall
@@ -94,6 +94,13 @@ targets:
           mkdir -p "$FW"
           cp "$DYLIB" "$FW/pdfium"
           install_name_tool -id @rpath/pdfium.framework/pdfium "$FW/pdfium"
+          # App Store validation refuses a framework that needs a newer iOS than the app.
+          MINOS=$(otool -l "$FW/pdfium" | awk '/LC_BUILD_VERSION/ {f=1} f && $1 == "minos" && !n++ {print $2}')
+          NEWEST=$(printf '%s\n' "$MINOS" "$IPHONEOS_DEPLOYMENT_TARGET" | sort -t. -k1,1n -k2,2n | tail -1)
+          if [ -z "$MINOS" ] || [ "$NEWEST" != "$IPHONEOS_DEPLOYMENT_TARGET" ]; then
+            echo "error: $(basename "$DYLIB") needs iOS ${MINOS:-?}, newer than the deployment target $IPHONEOS_DEPLOYMENT_TARGET. Delete it and rebuild to fetch the pinned release." >&2
+            exit 1
+          fi
           cat > "$FW/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
