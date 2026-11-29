@@ -27,6 +27,11 @@ Rule of thumb: bump `versionCode` for **every** `.aab` you upload; bump
 `versionName` (in `Cargo.toml`) only when the user-facing version actually
 changes.
 
+iOS: every push to `main` uploads a TestFlight build of the `Cargo.toml`
+version (CI numbers the builds). App Store Connect refuses builds of a version
+that's already released, so after an App Store release the TestFlight job fails
+until the next version bump. That's expected.
+
 ## 2. Commit and tag
 
 Commit the bump on its own (message: just the version, e.g. `1.0.3`) and tag

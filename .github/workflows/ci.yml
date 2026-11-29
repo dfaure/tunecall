@@ -132,3 +132,116 @@ jobs:
             -sdk iphonesimulator -configuration Debug \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO build
+
+  # Signed device build from main, uploaded to TestFlight. Skipped until the
+  # repo variable IOS_TESTFLIGHT is "true" (i.e. the signing secrets exist).
+  ios-testflight:
+    name: iOS (TestFlight)
+    if: vars.IOS_TESTFLIGHT == 'true' && github.event_name == 'push'
+    needs: [linux, android, ios]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      # No rust-cache: build_for_ios_with_cargo.bash builds in Xcode's DerivedData.
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Install certificate and profile
+        id: signing
+        env:
+          P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          APPSTORE_PROFILE: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PW=$(uuidgen)
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          # No -A: cargo runs third-party build scripts while this keychain is unlocked.
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -t cert -f pkcs12 -T /usr/bin/codesign -k "$KC"
+          rm -f "$RUNNER_TEMP/dist.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PW" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | xargs)
+
+          f="$RUNNER_TEMP/appstore.mobileprovision" p="$RUNNER_TEMP/appstore.plist"
+          echo "$APPSTORE_PROFILE" | base64 --decode > "$f"
+          security cms -D -i "$f" > "$p"
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$p")
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                   "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d"
+            cp "$f" "$d/$uuid.mobileprovision"
+          done
+          echo "profile=$(/usr/libexec/PlistBuddy -c 'Print Name' "$p")" >> "$GITHUB_OUTPUT"
+          echo "team=$(/usr/libexec/PlistBuddy -c 'Print TeamIdentifier:0' "$p")" >> "$GITHUB_OUTPUT"
+
+      - name: Archive
+        working-directory: ios
+        env:
+          TEAM: ${{ steps.signing.outputs.team }}
+          PROFILE_NAME: ${{ steps.signing.outputs.profile }}
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          VERSION=$(grep -m1 '^version' ../Cargo.toml | cut -d'"' -f2)
+          # The attempt suffix keeps a re-run from reusing an uploaded build number.
+          xcodebuild -project TuneCall.xcodeproj -scheme TuneCall \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/TuneCall.xcarchive \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$TEAM" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            archive
+
+      - name: Write export options
+        working-directory: ios
+        env:
+          TEAM: ${{ steps.signing.outputs.team }}
+          PROFILE_NAME: ${{ steps.signing.outputs.profile }}
+        run: |
+          set -euo pipefail
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print ApplicationProperties:CFBundleIdentifier' build/TuneCall.xcarchive/Info.plist)
+          python3 - "$BUNDLE_ID" <<'EOF'
+          import os, plistlib, sys
+          opts = {
+              "method": "app-store-connect",
+              "destination": "upload",
+              "signingStyle": "manual",
+              "signingCertificate": "Apple Distribution",
+              "teamID": os.environ["TEAM"],
+              "provisioningProfiles": {sys.argv[1]: os.environ["PROFILE_NAME"]},
+              "manageAppVersionAndBuildNumber": False,
+          }
+          with open("build/appstore-options.plist", "wb") as f:
+              plistlib.dump(opts, f)
+          EOF
+
+      - name: Upload to TestFlight
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+          xcodebuild -exportArchive -archivePath build/TuneCall.xcarchive \
+            -exportOptionsPlist build/appstore-options.plist -exportPath build/appstore \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Remove signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
