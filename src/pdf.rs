@@ -109,3 +109,49 @@ pub fn render_page(path: &str, index: u16, target_width: i32, invert: bool) -> R
         Ok(Image::from_rgba8(buffer))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs the pdfium library in the current directory (`./fetch-pdfium.sh linux`),
+    /// so it only runs with `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn renders_and_exports_pages() {
+        let base = std::env::temp_dir().join(format!("tunecall-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let src = base.join("src.pdf");
+        let dest = base.join("dest.pdf");
+
+        // A 3-page PDF with a black square on each page.
+        with_pdfium(|pdfium| {
+            let mut doc = pdfium.create_new_pdf()?;
+            for _ in 0..3 {
+                let mut page = doc.pages_mut().create_page_at_end(PdfPagePaperSize::a4())?;
+                page.objects_mut().create_path_object_rect(
+                    PdfRect::new_from_values(100.0, 100.0, 400.0, 400.0),
+                    None,
+                    None,
+                    Some(PdfColor::BLACK),
+                )?;
+            }
+            doc.save_to_file(&src)?;
+            Ok(())
+        })
+        .unwrap();
+        let src = src.to_str().unwrap();
+        assert_eq!(page_count(src).unwrap(), 3);
+
+        let image = render_page(src, 1, 200, false).unwrap();
+        let pixels = image.to_rgba8().unwrap();
+        assert_eq!(pixels.width(), 200);
+        assert!(pixels.as_slice().iter().any(|p| p.r == 0));
+        assert!(pixels.as_slice().iter().any(|p| p.r == 255));
+
+        export_pages(src, 2, 2, &dest).unwrap();
+        assert_eq!(page_count(dest.to_str().unwrap()).unwrap(), 1);
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+}
