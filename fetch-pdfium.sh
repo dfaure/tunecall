@@ -23,8 +23,8 @@
 #        (default: all; `ios` is an alias for `ios-simulator`)
 set -euo pipefail
 
-# Pinned release. To update, bump this and confirm pdfium-render's `pdfium_latest`
-# feature still matches. Releases: https://github.com/bblanchon/pdfium-binaries/releases
+# Pinned release. The pdfium-update workflow opens a PR when there's a newer one,
+# and CI checks it. Releases: https://github.com/bblanchon/pdfium-binaries/releases
 VERSION="chromium/8193"
 BASE="https://github.com/bblanchon/pdfium-binaries/releases/download/${VERSION}"
 

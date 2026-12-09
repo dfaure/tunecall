@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Started by pdfium-update.yml for its PRs.
+  workflow_dispatch:
 
 # Cancel superseded runs on the same ref (e.g. rapid pushes to a PR).
 concurrency:
@@ -15,8 +17,8 @@ env:
 
 jobs:
   # Desktop (Linux) viewer: fmt + clippy + build + test, plus the Linux-only
-  # indexer crate. pdfium is not needed — pdfium-render binds it at runtime, and
-  # the tests only exercise the DB loader / index parser, not page rendering.
+  # indexer crate. pdfium-render binds pdfium at runtime, so only the rendering
+  # test needs it.
   linux:
     name: Linux (viewer + indexer)
     runs-on: ubuntu-latest
@@ -43,6 +45,10 @@ jobs:
         run: cargo build --all-targets
       - name: test (viewer)
         run: cargo test
+      - name: rendering test (viewer)
+        run: |
+          ./fetch-pdfium.sh linux
+          cargo test --lib pdf:: -- --ignored
 
       - name: rustfmt (indexer)
         working-directory: indexer

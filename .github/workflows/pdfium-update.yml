@@ -1,0 +1,64 @@
+name: pdfium update
+
+# Weekly: if bblanchon/pdfium-binaries has a newer release than the one pinned in
+# fetch-pdfium.sh, open a PR that bumps the pin, and run CI on it. CI checks that
+# the viewer renders with it, and that its iOS simulator build needs no newer iOS
+# than the app.
+# This job builds and runs nothing, since it can write to the repo.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open a PR for a newer release
+        run: |
+          set -euo pipefail
+          latest=$(gh api repos/bblanchon/pdfium-binaries/releases/latest --jq .tag_name)
+          # It ends up in a shell script.
+          [[ "$latest" =~ ^chromium/[0-9]+$ ]] || { echo "unexpected tag: $latest"; exit 1; }
+          current=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' fetch-pdfium.sh)
+          [ -n "$current" ] || { echo "can't read VERSION in fetch-pdfium.sh"; exit 1; }
+          branch="auto/pdfium-${latest//\//-}"
+          if [ "$latest" = "$current" ]; then
+            echo "Already on $latest."
+            exit 0
+          fi
+          # An open PR is pending; a closed one means the release was rejected.
+          if [ "$(gh pr list --state all --head "$branch" --json number --jq length)" != 0 ]; then
+            echo "A PR for $latest already exists."
+            exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "Branch $branch exists but has no PR: an earlier run failed half-way. Delete the branch."
+            exit 1
+          fi
+
+          sed -i "s|^VERSION=\".*\"$|VERSION=\"$latest\"|" fetch-pdfium.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "Update pdfium to $latest" fetch-pdfium.sh
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "Update pdfium to $latest" --body \
+            "CI checks rendering on Linux and the minimum iOS of the iOS simulator build. pdfium-render may lag behind pdfium: a changed function signature isn't caught, so consider updating pdfium-render too. Test on Android and iPad before a store release, and re-run \`./fetch-pdfium.sh\` on machines that keep a downloaded copy."
+          # A PR opened with GITHUB_TOKEN doesn't trigger CI, but a
+          # workflow_dispatch does, and its checks show up on the PR.
+          gh workflow run ci.yml --ref "$branch"
+
+          for pr in $(gh pr list --state open --json number,headRefName \
+                        --jq ".[] | select(.headRefName | startswith(\"auto/pdfium-\")) | select(.headRefName != \"$branch\") | .number"); do
+            gh pr close "$pr" --delete-branch --comment "Superseded by $latest."
+          done
