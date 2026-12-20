@@ -26,21 +26,27 @@ fn main() {
     println!("cargo:rerun-if-changed=.git/HEAD");
     println!("cargo:rerun-if-changed=.git/refs/heads");
 
-    // The UI uses the Material Components library (vendored in material-1.0/),
-    // registered here under the "@material" namespace. This replaces the old,
-    // now-deprecated built-in "material" widget style: that styled the
-    // std-widgets, whereas the library is a richer Material 3 component set
-    // imported directly in the .slint files. See material-1.0/README.md.
+    // The UI uses the Material Components library, vendored unchanged from
+    // https://material.slint.dev/zip/material-1.1.0.zip (see
+    // https://material.slint.dev/releases/) and registered here under the
+    // "@material" namespace. This replaces the old, now-deprecated built-in
+    // "material" widget style: that styled the std-widgets, whereas the library
+    // is a richer Material 3 component set imported directly in the .slint files.
+    // material.slint doesn't export Icons, so it gets its own "@material-icons".
     //
     // No widget style is set: the only std-widget still used is ListView (kept
     // for its row virtualization, which the library's ScrollView-based ListView
     // lacks), so it falls back to the default style — only its scrollbar shows.
+    let material_dir = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("material-1.1.0");
     let config = slint_build::CompilerConfiguration::new().with_library_paths(
-        std::collections::HashMap::from([(
-            "material".to_string(),
-            std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
-                .join("material-1.0/material.slint"),
-        )]),
+        std::collections::HashMap::from([
+            ("material".to_string(), material_dir.join("material.slint")),
+            (
+                "material-icons".to_string(),
+                material_dir.join("ui/icons/icons.slint"),
+            ),
+        ]),
     );
 
     slint_build::compile_with_config("ui/app-window.slint", config).expect("Slint build failed");

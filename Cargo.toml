@@ -10,7 +10,7 @@ edition = "2024"
 # Android. Cargo unions feature sets across the matching target blocks, so the
 # correct backend is picked from the build target alone — no extra `--features`
 # needed on the command line.
-slint = { version = "1.15.1", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg"] }
 flexi_logger = "0.31.2"
 log = "0.4.27"
 anyhow = "1.0.98"
@@ -37,10 +37,10 @@ serde_json = "1"
 
 # Desktop backend (anything that isn't Android): winit.
 [target.'cfg(not(target_os = "android"))'.dependencies]
-slint = { version = "1.15.1", default-features = false, features = ["backend-winit"] }
+slint = { version = "1.19", default-features = false, features = ["backend-winit"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-slint = { version = "1.15.1", default-features = false, features = ["renderer-skia"] }
+slint = { version = "1.19", default-features = false, features = ["renderer-skia"] }
 
 # Android-only deps:
 # - slint backend: android-activity (Slint's Android backend).
@@ -49,11 +49,11 @@ slint = { version = "1.15.1", default-features = false, features = ["renderer-sk
 #   is open (Slint's android backend exposes no fullscreen API). Pinned to the
 #   stable 0.21 API, independent of the backend's own jni version.
 [target.'cfg(target_os = "android")'.dependencies]
-slint = { version = "1.15.1", default-features = false, features = ["backend-android-activity-06"] }
+slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06"] }
 jni = "0.21"
 
 [build-dependencies]
-slint-build = "1.15.1"
+slint-build = "1.19"
 
 [lib]
 # https://github.com/rust-lang/cargo/issues/12260#issuecomment-2225216175 says this might create trouble on Windows...

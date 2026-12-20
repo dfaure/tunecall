@@ -1,7 +1,7 @@
 // ListView stays from std-widgets: it virtualizes its rows, which the Material
 // library's ScrollView-based ListView does not, and our song lists can be long.
 import { ListView } from "std-widgets.slint";
-// Material Components (vendored in material-1.0/, registered as "@material" in
+// Material Components (vendored in material-1.1.0/, registered as "@material" in
 // build.rs). MaterialPalette drives colors and follows the system light/dark
 // scheme; TabBar is the top tab strip; the buttons/TextField replace the old
 // std-widgets ones the deprecated "material" style used to theme.
@@ -12,8 +12,8 @@ import {
     FilledButton,
     TonalButton,
     TextField,
-    Icons,
 } from "@material";
+import { Icons } from "@material-icons";
 
 struct SongResult {
     title: string,
@@ -270,7 +270,7 @@ component SetlistColumn inherits VerticalLayout {
         mouse-drag-pan-enabled: true;
         horizontal-scrollbar-policy: always-off;
         for song[i] in root.songs : ListRow {
-            width: list.viewport-width;
+            width: list.content-width;
             // Tapping the row plays the song with the setlist as the nav list.
             // The reorder/remove buttons sit on top and grab their own clicks,
             // so they still work without triggering this.
@@ -343,7 +343,7 @@ component AddSongsColumn inherits VerticalLayout {
             mouse-drag-pan-enabled: true;
             horizontal-scrollbar-policy: always-off;
             for r[ri] in root.results : ListRow {
-                width: list.viewport-width;
+                width: list.content-width;
                 // Tapping the row previews the song in the viewer (choose before
                 // committing); the explicit button adds it to the setlist.
                 clicked => { root.preview(ri); }
@@ -735,7 +735,7 @@ export component AppWindow inherits Window {
                         horizontal-scrollbar-policy: always-off;
                         for result[idx] in root.results : ResultRow {
                             data: result;
-                            width: resultsList.viewport-width;
+                            width: resultsList.content-width;
                             clicked => { root.open-result(idx); }
                         }
                     }
@@ -789,7 +789,7 @@ export component AppWindow inherits Window {
                             mouse-drag-pan-enabled: true;
                             horizontal-scrollbar-policy: always-off;
                             for s[idx] in root.setlists : ListRow {
-                                width: setlistsList.viewport-width;
+                                width: setlistsList.content-width;
                                 // Tapping a setlist opens its (readonly) songs
                                 // view; from there the user can play a song by
                                 // tapping it, or hit Edit to add / reorder /
@@ -1020,7 +1020,7 @@ export component AppWindow inherits Window {
                         mouse-drag-pan-enabled: true;
                         horizontal-scrollbar-policy: always-off;
                         for book[idx] in root.book-list : ListRow {
-                            width: booksList.viewport-width;
+                            width: booksList.content-width;
                             // Tapping an installed book opens it in the viewer at
                             // page 1 for free-form paging. Missing PDFs are a
                             // no-op (nothing to render).
@@ -1894,8 +1894,8 @@ export component AppWindow inherits Window {
             // Flickable — hence the chunked Copy buttons above.
             Flickable {
                 vertical-stretch: 1;
-                viewport-width: self.width;
-                viewport-height: log-view.preferred-height;
+                content-width: self.width;
+                content-height: log-view.preferred-height;
                 log-view := TextInput {
                     x: 8px;
                     width: parent.width - 16px;
