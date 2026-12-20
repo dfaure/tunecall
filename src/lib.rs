@@ -357,6 +357,13 @@ fn empty_results() -> slint::ModelRc<SongResult> {
     Rc::new(VecModel::<SongResult>::default()).into()
 }
 
+/// Empty the Search tab's results and its result count.
+fn clear_search(ui: &AppWindow, results: &Rc<RefCell<Vec<Song>>>) {
+    results.borrow_mut().clear();
+    ui.set_results(empty_results());
+    ui.set_search_status("".into());
+}
+
 /// Populate the Books overlay list (every indexed book + whether its PDF is
 /// installed). Re-run after Reload so its effect shows there.
 fn refresh_books(ui: &AppWindow) {
@@ -661,8 +668,7 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
         let book_titles = book_titles.clone();
         move || {
             let ui = ui_handle.unwrap();
-            results.borrow_mut().clear();
-            ui.set_results(empty_results());
+            clear_search(&ui, &results);
             reload_library(&ui, &library);
             refresh_book_titles(&book_titles);
             refresh_books(&ui);
@@ -712,9 +718,7 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
             let ui = ui_handle.unwrap();
             let query = text.trim();
             if query.is_empty() {
-                results.borrow_mut().clear();
-                ui.set_results(empty_results());
-                set_idle_status(&ui, &library);
+                clear_search(&ui, &results);
                 return;
             }
             let lib = library.borrow();
@@ -729,8 +733,7 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
                 .collect();
             let n = items.len();
             ui.set_results(Rc::new(VecModel::from(items)).into());
-            ui.set_status_error(false);
-            ui.set_status(if n == 0 {
+            ui.set_search_status(if n == 0 {
                 "No results".into()
             } else {
                 format!("{n} result(s)").into()
@@ -918,8 +921,7 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
                 // Always rescan local files afterwards: installing a PDF is a
                 // local action and must be picked up even when the index
                 // download fails (e.g. offline).
-                results.borrow_mut().clear();
-                ui.set_results(empty_results());
+                clear_search(&ui, &results);
                 reload_library(&ui, &library);
                 refresh_book_titles(&book_titles);
                 refresh_books(&ui);

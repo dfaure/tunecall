@@ -401,6 +401,9 @@ export component AppWindow inherits Window {
     in property <string> status;
     // When true, `status` holds an error (e.g. a failed Reload) and is shown red.
     in property <bool> status-error;
+    // Result count of the active search; empty when no search is active, so the
+    // Search tab shows `status` instead. Never shown on the Books tab.
+    in property <string> search-status;
     callback search(string);
     callback open-result(int); // index into `results`
     callback reload();
@@ -719,9 +722,10 @@ export component AppWindow inherits Window {
                     }
 
                     Text {
-                        text: root.status;
-                        color: root.status-error ? #cc0000 : gray;
-                        font-weight: root.status-error ? 700 : 400;
+                        property <bool> show-error: root.search-status == "" && root.status-error;
+                        text: root.search-status != "" ? root.search-status : root.status;
+                        color: self.show-error ? #cc0000 : gray;
+                        font-weight: self.show-error ? 700 : 400;
                         wrap: word-wrap;
                     }
 
