@@ -25,7 +25,7 @@ set -euo pipefail
 
 # Pinned release. The pdfium-update workflow opens a PR when there's a newer one,
 # and CI checks it. Releases: https://github.com/bblanchon/pdfium-binaries/releases
-VERSION="chromium/8193"
+VERSION="chromium/8218"
 BASE="https://github.com/bblanchon/pdfium-binaries/releases/download/${VERSION}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
