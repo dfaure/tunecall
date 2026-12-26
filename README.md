@@ -29,7 +29,8 @@ right page, and organize your sets:
 
 - PDFs live in `<data-dir>/pdfs/`. On desktop `<data-dir>` is
   `dirs::data_dir()/tunecall` (e.g. `~/.local/share/tunecall`); on Android it is
-  the app-specific data path.
+  the app-specific data path; on iOS the PDFs go straight into the app's
+  `Documents/` folder, which the Files app shows.
 - Each book `<name>.PDF` (in `<data-dir>/pdfs/`) has an index `<name>.db`: a
   SQLite file with `songs(title TEXT, page INTEGER)`, where `page` is the
   0-based page to render. The index is read from `pdfs/` first (locally
@@ -58,7 +59,7 @@ either install it system-wide or drop it next to the executable:
 ### Technology
 
 This application is built in Rust with [Slint](https://slint.rs/) for the
-user interface. Cross-platform (desktop + Android), primarily targeting Android.
+user interface. Cross-platform: desktop, Android and iPad.
 
 ## Compiling
 
@@ -86,11 +87,23 @@ cargo build --lib --target aarch64-linux-android \
 
 ## Usage
 
-Install the PDFs like realbk1h.pdf (the name matters!) in the directory
-/storage/emulated/0/Android/data/com.tunecall.app/files/pdfs/
-from a PC (connected via USB to your Android device)
+TuneCall doesn't include any sheet music: it makes **your own** scanned
+fake-book PDFs searchable.
 
-Then tap **Reload**.
+1. Open the **Books** tab. It lists every book TuneCall has an index for, each
+   with a short code under its title, such as `realbk1h`.
+2. Add your PDF of a book, **named after that code** (`realbk1h.pdf`;
+   capitalization doesn't matter):
+   - **Android:** tap **Import** and pick a folder holding your PDFs, or copy
+     them over USB into
+     `Android/data/com.tunecall.app/files/pdfs/` (choose *File transfer* on
+     the device when you plug it in).
+   - **iPad:** in the Files app, go to *On My iPad → TuneCall* and put them
+     there, or copy them from a Mac with Finder (device → *Files* →
+     TuneCall).
+   - **Desktop:** copy them into `<data-dir>/pdfs/` (see above).
+3. Tap **Reload** (Import does this by itself). The book changes from
+   "PDF missing" to "installed", and its songs become searchable.
 
 ### Publishing / syncing the song indexes
 

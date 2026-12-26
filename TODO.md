@@ -20,9 +20,8 @@ too degraded for OCR — see `indexer/README.md`). Per-book offsets/titles live 
 
 ## 2. End-user onboarding
 
-- [ ] In-app PDF import via the system file picker (SAF), so users don't have to
-      copy files over USB. Until then, the USB flow is documented in
-      `docs/adding-your-pdfs.md`.
+- [x] In-app PDF import via the system file picker (SAF), so users don't have to
+      copy files over USB.
 
 ## 3. Publishing to Google Play
 
