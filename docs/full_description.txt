@@ -13,14 +13,14 @@ KEY FEATURES
 
 BRING YOUR OWN BOOKS
 
-TuneCall does NOT include any songbooks or sheet music. It is a viewer for PDF files you already own. You copy your own scanned fake-book PDFs onto the device over USB, and TuneCall makes them searchable.
+TuneCall does NOT include any songbooks or sheet music. It is a viewer for PDF files you already own. You import your own scanned fake-book PDFs from a folder on the device (or copy them over USB), and TuneCall makes them searchable.
 
-When you tap Reload, the app downloads small song-index files (just a list of titles and page numbers) for supported books, so search knows where each tune lives. The PDFs themselves always stay on your device.
+The app downloads small song-index files (just a list of titles and page numbers) for supported books, so search knows where each tune lives. The PDFs themselves always stay on your device.
 
 HOW IT WORKS
 
-1. Copy your songbook PDFs to the app's folder via USB.
-2. Tap Reload to fetch the matching song indexes.
+1. In the Books tab, check the code shown under each book you own, and name your PDF after it (e.g. realbk1h.pdf).
+2. Tap Import and pick the folder holding your PDFs.
 3. Start typing a title — and play.
 
 WHO IT'S FOR
