@@ -111,6 +111,30 @@ fn load_library_from(pdf_dir: &Path, download_dir: &Path) -> Result<Vec<Song>> {
     Ok(songs)
 }
 
+/// How many PDFs in `pdf_dir` match no supported book, i.e. are not named after
+/// any book's index. 0 while no index is there yet: names can't be judged then.
+pub fn unmatched_pdf_count() -> usize {
+    unmatched_pdf_count_in(&storage::pdf_dir(), &storage::download_dir())
+}
+
+fn unmatched_pdf_count_in(pdf_dir: &Path, download_dir: &Path) -> usize {
+    let dbs: Vec<PathBuf> = list_with_ext(pdf_dir, "db")
+        .into_iter()
+        .chain(list_with_ext(download_dir, "db"))
+        .collect();
+    if dbs.is_empty() {
+        return 0;
+    }
+    list_with_ext(pdf_dir, "pdf")
+        .iter()
+        .filter(|pdf| {
+            pdf.file_stem()
+                .and_then(|s| s.to_str())
+                .is_none_or(|stem| find_by_stem(&dbs, stem).is_none())
+        })
+        .count()
+}
+
 /// Files in `dir` with the given (case-insensitive) extension. Missing dir = none.
 fn list_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -280,6 +304,42 @@ mod tests {
         assert!(books[1].has_pdf);
         assert_eq!(books[2].name, "Missing");
         assert!(!books[2].has_pdf);
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn counts_pdfs_that_match_no_book() {
+        let base = std::env::temp_dir().join(format!("tunecall-unmatched-{}", std::process::id()));
+        let pdfs = base.join("pdfs");
+        let dl = base.join("downloaded");
+        std::fs::create_dir_all(&pdfs).unwrap();
+        std::fs::create_dir_all(&dl).unwrap();
+
+        // Matched by a local index, and by a downloaded one (case differs).
+        std::fs::write(pdfs.join("Local.pdf"), b"%PDF-1.4").unwrap();
+        write_db(&pdfs.join("Local.db"), &[("Song", 1)]);
+        std::fs::write(pdfs.join("REALBK1H.PDF"), b"%PDF-1.4").unwrap();
+        write_db(&dl.join("realbk1h.db"), &[("Song", 1)]);
+
+        // Named after no book.
+        std::fs::write(pdfs.join("Real Book 1.pdf"), b"%PDF-1.4").unwrap();
+        std::fs::write(pdfs.join("other.PDF"), b"%PDF-1.4").unwrap();
+
+        assert_eq!(unmatched_pdf_count_in(&pdfs, &dl), 2);
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn counts_no_unmatched_pdf_before_indexes_are_downloaded() {
+        let base = std::env::temp_dir().join(format!("tunecall-noindex-{}", std::process::id()));
+        let pdfs = base.join("pdfs");
+        std::fs::create_dir_all(&pdfs).unwrap();
+        std::fs::write(pdfs.join("realbk1h.pdf"), b"%PDF-1.4").unwrap();
+
+        // No index at all: the PDF may well be named right.
+        assert_eq!(unmatched_pdf_count_in(&pdfs, &base.join("downloaded")), 0);
 
         std::fs::remove_dir_all(&base).ok();
     }

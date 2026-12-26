@@ -120,15 +120,25 @@ fn set_idle_status(ui: &AppWindow, library: &Rc<RefCell<Vec<Song>>>) {
     ui.set_status_error(false);
     let n = library.borrow().len();
     if n > 0 {
-        ui.set_status(format!("{n} songs indexed. Type to search.").into());
+        let note = unmatched_note();
+        ui.set_status(format!("{n} songs indexed. Type to search.{note}").into());
     } else if db::list_books().is_empty() {
         // The Books tab always shows the install path, so the status line just
         // needs to point the user at Reload.
         ui.set_status("No song indexes found. Tap Reload to download them.".into());
     } else {
-        // Indexes are present but no matching PDF is installed yet, so nothing
-        // is searchable. The path is on the Books tab already.
-        ui.set_status("No PDFs installed yet.".into());
+        // Indexes are present but no PDF matches one, either because none is
+        // installed or because it isn't named after its book.
+        ui.set_status("No matching PDFs yet: see the Books tab.".into());
+    }
+}
+
+/// " N PDFs don't match any book." when some PDFs are wrongly named, else "".
+fn unmatched_note() -> String {
+    match db::unmatched_pdf_count() {
+        0 => String::new(),
+        1 => " 1 PDF doesn't match any book.".to_string(),
+        u => format!(" {u} PDFs don't match any book."),
     }
 }
 
@@ -154,8 +164,9 @@ fn ensure_pdf_dir_readme(pdf_dir: &std::path::Path) {
     if !readme.exists()
         && let Err(e) = std::fs::write(
             &readme,
-            "Put your fake-book PDFs in this folder, then open TuneCall and tap \
-             Reload to fetch their song indexes.\n",
+            "Put your fake-book PDFs in this folder, each named after the code \
+             shown under its book's title in TuneCall's Books tab (e.g. \
+             realbk1h.pdf). Then open TuneCall and tap Reload.\n",
         )
     {
         log::warn!("could not write {}: {e}", readme.display());
@@ -678,8 +689,8 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
     });
 
     // Install the JNI import-completion hook (Android). Marshals from the
-    // Java copy thread onto the Slint event loop, then updates the status and
-    // refreshes the library. On desktop this whole block is dead code.
+    // Java copy thread onto the Slint event loop, then refreshes the library and
+    // shows the import result. On desktop this whole block is dead code.
     #[cfg(target_os = "android")]
     {
         let ui_weak = ui.as_weak();
@@ -687,14 +698,20 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
             let ui_weak = ui_weak.clone();
             let _ = ui_weak.upgrade_in_event_loop(move |ui| {
                 let (msg, error) = match count {
-                    -1 => ("Import failed".to_string(), true),
-                    0 => ("No PDFs imported".to_string(), false),
-                    1 => ("Imported 1 PDF".to_string(), false),
-                    n => (format!("Imported {n} PDFs"), false),
+                    -1 => ("Import failed.".to_string(), true),
+                    0 => ("No PDFs imported.".to_string(), false),
+                    1 => ("Imported 1 PDF.".to_string(), false),
+                    n => (format!("Imported {n} PDFs."), false),
                 };
-                ui.set_status_error(error);
-                ui.set_status(msg.into());
                 ui.invoke_refresh_installed();
+                // After the refresh, which resets the status to the idle one.
+                ui.set_status_error(error);
+                let note = if error {
+                    String::new()
+                } else {
+                    unmatched_note()
+                };
+                ui.set_status(format!("{msg}{note}").into());
             });
         }));
     }
