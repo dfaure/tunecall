@@ -39,9 +39,9 @@ Android: `cargo build --lib --release` (then `./gradlew bundleRelease` — see `
 
 **Application core** (`src/lib.rs`): `tunecall_main()` creates the `AppWindow`, loads the library, and wires up callbacks (search, open-result, reload, prev/next/close). The whole library and the current search results are held in Rust (`Rc<RefCell<Vec<db::Song>>>`) so a clicked row maps straight to its song (file + page). `android_main()` is the Android `#[no_mangle]` entry point that resolves the app-specific data dir, initializes logging-to-file and the Slint Android backend, then calls `tunecall_main()`.
 
-**Storage paths** (`src/storage.rs`): Resolves `data_dir()` / `pdf_dir()`. Desktop uses `dirs::data_dir()`; Android sets the base via `set_data_dir()` from `android_main`.
+**Storage paths** (`src/storage.rs`): Resolves `data_dir()` / `pdf_dir()`. `pdf_dirs()` lists every folder to read books from: `pdf_dir()`, plus the folder picked with "Choose folder…" on desktop (`settings.json`). The app never writes PDFs there. Desktop uses `dirs::data_dir()`; Android sets the base via `set_data_dir()` from `android_main`.
 
-**Library** (`src/db.rs`): `rusqlite` (bundled SQLite), read-only. `load_library()` scans `pdf_dir()` for `<stem>.db` files with a matching `<stem>.PDF` and reads their `songs` rows; `search()` is an in-memory case-insensitive substring match over titles. Unit-tested.
+**Library** (`src/db.rs`): `rusqlite` (bundled SQLite), read-only. `load_library()` scans `pdf_dirs()` for `<stem>.db` files with a matching `<stem>.PDF` and reads their `songs` rows; `search()` is an in-memory case-insensitive substring match over titles. Unit-tested.
 
 **PDF rendering** (`src/pdf.rs`): `pdfium-render` bound dynamically at runtime (thread-local, lazily). `page_count()` and `render_page()` rasterize a page to a `slint::Image` via `as_rgba_bytes()` (no `image` crate dependency).
 

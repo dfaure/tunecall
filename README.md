@@ -30,7 +30,9 @@ right page, and organize your sets:
 - PDFs live in `<data-dir>/pdfs/`. On desktop `<data-dir>` is
   `dirs::data_dir()/tunecall` (e.g. `~/.local/share/tunecall`); on Android it is
   the app-specific data path; on iOS the PDFs go straight into the app's
-  `Documents/` folder, which the Files app shows.
+  `Documents/` folder, which the Files app shows. On desktop, the folder
+  picked with **Choose folder…** is searched as well; if a book is in both
+  places, the one in `<data-dir>/pdfs/` is used.
 - Each book `<name>.PDF` (in `<data-dir>/pdfs/`) has an index `<name>.db`: a
   SQLite file with `songs(title TEXT, page INTEGER)`, where `page` is the
   0-based page to render. The index is read from `pdfs/` first (locally
@@ -101,7 +103,9 @@ fake-book PDFs searchable.
    - **iPad:** in the Files app, go to *On My iPad → TuneCall* and put them
      there, or copy them from a Mac with Finder (device → *Files* →
      TuneCall).
-   - **Desktop:** copy them into `<data-dir>/pdfs/` (see above).
+   - **Desktop:** copy them into `<data-dir>/pdfs/` (see above), or tap
+     **Choose folder…** and pick the folder you keep them in. It can
+     be in iCloud Drive, for example.
 3. Tap **Reload** (Import does this by itself). The book changes from
    "PDF missing" to "installed", and its songs become searchable.
 

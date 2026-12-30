@@ -142,6 +142,45 @@ fn unmatched_note() -> String {
     }
 }
 
+/// Ask for the folder holding the user's PDFs, then remember it and rescan.
+/// Cancelling the dialog changes nothing.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn choose_pdf_folder(ui_handle: slint::Weak<AppWindow>) {
+    let result = slint::spawn_local(async move {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .set_title("Choose the folder with your PDFs")
+            .set_parent(&ui.window().window_handle());
+        let current = storage::user_pdf_dir();
+        if current.is_dir() {
+            dialog = dialog.set_directory(current);
+        }
+        let Some(folder) = dialog.pick_folder().await else {
+            return;
+        };
+        let folder = folder.path().to_path_buf();
+        log::info!("PDF folder set to {}", folder.display());
+
+        storage::set_chosen_pdf_dir(Some(folder.clone()));
+        ui.set_pdf_dir(folder.display().to_string().into());
+        ui.invoke_refresh_installed();
+
+        let mut s = settings::load();
+        s.pdf_folder = Some(folder);
+        if let Err(e) = settings::save(&s) {
+            log::warn!("saving settings failed: {e}");
+            // Set last, so the rescan's idle status doesn't overwrite it.
+            ui.set_status_error(true);
+            ui.set_status(format!("Could not remember the folder: {e}").into());
+        }
+    });
+    if let Err(e) = result {
+        log::error!("failed to open the folder dialog: {e}");
+    }
+}
+
 /// iOS only: leave a `README.txt` in the (empty) Documents folder so it shows up
 /// in the Files app and tells the user what to put there. Skipped once any PDF
 /// is present, and never overwrites an existing README. Failures are logged only.
@@ -586,6 +625,7 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
     // Book stem → friendly title (for "557 Standards · p.34" instead of stems).
     let book_titles: Rc<RefCell<HashMap<String, String>>> = Rc::new(RefCell::new(HashMap::new()));
 
+    storage::set_chosen_pdf_dir(settings::load().pdf_folder);
     reload_library(&ui, &library);
     refresh_book_titles(&book_titles);
     refresh_books(&ui);
@@ -602,7 +642,7 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
     // Folder to drop PDFs into, shown on the Books tab. The instruction wording
     // lives in the UI (so it can be translated) and switches on Slint's built-in
     // `Platform.os` to show the iOS Files-app phrasing vs the USB path.
-    ui.set_pdf_dir(pdf_dir.display().to_string().into());
+    ui.set_pdf_dir(storage::user_pdf_dir().display().to_string().into());
 
     // App name / version / build, for the Books-tab footer (handy in bug reports).
     ui.set_about(
@@ -661,6 +701,17 @@ pub fn tunecall_main() -> Result<(), Box<dyn Error>> {
     // "Import from folder…" button (Books tab, Android only): the desktop has
     // no SAF equivalent, so hide the button there.
     ui.set_import_supported(cfg!(target_os = "android"));
+
+    // "Choose folder…" button (Books tab, desktop only): mobile apps can't read
+    // arbitrary folders, they import PDFs instead.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        ui.set_choose_folder_supported(true);
+        ui.on_choose_folder({
+            let ui_handle = ui.as_weak();
+            move || choose_pdf_folder(ui_handle.clone())
+        });
+    }
 
     // The Share button (viewer toolbar) needs a platform share sheet, which we
     // only bind on Android — hide it elsewhere so the button doesn't dangle.

@@ -1,15 +1,15 @@
 //! Reads the per-PDF song indexes produced by the indexer (`../indexer`).
 //!
-//! A book `<stem>.PDF` (in `pdf_dir`) has an index `<stem>.db` with a
+//! A book `<stem>.PDF` (in one of `pdf_dirs`) has an index `<stem>.db` with a
 //! `songs(title TEXT, page INTEGER)` table, where `page` is the 0-based render
-//! page. The `.db` is read from `pdf_dir` first (locally authored) and falls
+//! page. The `.db` is read from `pdf_dirs` first (locally authored) and falls
 //! back to `download_dir` (fetched by Reload), so downloads never shadow
 //! work-in-progress. The viewer searches across all books; it never writes here.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use crate::storage;
 
@@ -37,26 +37,26 @@ pub struct BookStatus {
     pub has_pdf: bool,
 }
 
-/// Load the library: PDFs come from `pdf_dir`; each book's `<stem>.db` is taken
-/// from `pdf_dir` first (locally authored), then `download_dir` (fetched by
+/// Load the library: PDFs come from `pdf_dirs`; each book's `<stem>.db` is taken
+/// from `pdf_dirs` first (locally authored), then `download_dir` (fetched by
 /// Reload). Books with no index yet are skipped.
 pub fn load_library() -> Result<Vec<Song>> {
-    load_library_from(&storage::pdf_dir(), &storage::download_dir())
+    load_library_from(&storage::pdf_dirs(), &storage::download_dir())
 }
 
 /// List every book that has an index, marking whether its PDF is installed.
 ///
 /// PDFs are not shipped (copyright), so a fresh install has indexes but no PDFs.
 /// This is what tells the user which PDFs they *can* install: each `.db` (from
-/// `pdf_dir` or `download_dir`) is one supported book, `has_pdf` says if it's
+/// `pdf_dirs` or `download_dir`) is one supported book, `has_pdf` says if it's
 /// usable yet. Sorted by name, deduplicated case-insensitively by stem.
 pub fn list_books() -> Vec<BookStatus> {
-    list_books_from(&storage::pdf_dir(), &storage::download_dir())
+    list_books_from(&storage::pdf_dirs(), &storage::download_dir())
 }
 
-fn list_books_from(pdf_dir: &Path, download_dir: &Path) -> Vec<BookStatus> {
-    let pdfs = list_with_ext(pdf_dir, "pdf");
-    let local_dbs = list_with_ext(pdf_dir, "db");
+fn list_books_from(pdf_dirs: &[PathBuf], download_dir: &Path) -> Vec<BookStatus> {
+    let pdfs = list_pdfs(pdf_dirs);
+    let local_dbs = list_indexes(pdf_dirs);
     let downloaded_dbs = list_with_ext(download_dir, "db");
 
     // Keyed by lowercase stem so the BTreeMap both sorts and dedups; the first
@@ -68,7 +68,7 @@ fn list_books_from(pdf_dir: &Path, download_dir: &Path) -> Vec<BookStatus> {
             continue;
         };
         books
-            .entry(stem.to_lowercase())
+            .entry(stem.to_ascii_lowercase())
             .or_insert_with(|| BookStatus {
                 name: stem.to_string(),
                 title: read_book_title(db),
@@ -81,16 +81,16 @@ fn list_books_from(pdf_dir: &Path, download_dir: &Path) -> Vec<BookStatus> {
 /// The human-readable book title from a DB's `meta` table (`key = 'title'`),
 /// or `None` if the table/row is absent (older DBs) or the DB can't be opened.
 fn read_book_title(db: &Path) -> Option<String> {
-    let conn = Connection::open(db).ok()?;
+    let conn = open_index(db).ok()?;
     conn.query_row("SELECT value FROM meta WHERE key = 'title'", [], |r| {
         r.get::<_, String>(0)
     })
     .ok()
 }
 
-fn load_library_from(pdf_dir: &Path, download_dir: &Path) -> Result<Vec<Song>> {
-    let pdfs = list_with_ext(pdf_dir, "pdf");
-    let local_dbs = list_with_ext(pdf_dir, "db");
+fn load_library_from(pdf_dirs: &[PathBuf], download_dir: &Path) -> Result<Vec<Song>> {
+    let pdfs = list_pdfs(pdf_dirs);
+    let local_dbs = list_indexes(pdf_dirs);
     let downloaded_dbs = list_with_ext(download_dir, "db");
 
     let mut songs = Vec::new();
@@ -111,21 +111,21 @@ fn load_library_from(pdf_dir: &Path, download_dir: &Path) -> Result<Vec<Song>> {
     Ok(songs)
 }
 
-/// How many PDFs in `pdf_dir` match no supported book, i.e. are not named after
+/// How many PDFs in `pdf_dirs` match no supported book, i.e. are not named after
 /// any book's index. 0 while no index is there yet: names can't be judged then.
 pub fn unmatched_pdf_count() -> usize {
-    unmatched_pdf_count_in(&storage::pdf_dir(), &storage::download_dir())
+    unmatched_pdf_count_in(&storage::pdf_dirs(), &storage::download_dir())
 }
 
-fn unmatched_pdf_count_in(pdf_dir: &Path, download_dir: &Path) -> usize {
-    let dbs: Vec<PathBuf> = list_with_ext(pdf_dir, "db")
+fn unmatched_pdf_count_in(pdf_dirs: &[PathBuf], download_dir: &Path) -> usize {
+    let dbs: Vec<PathBuf> = list_indexes(pdf_dirs)
         .into_iter()
         .chain(list_with_ext(download_dir, "db"))
         .collect();
     if dbs.is_empty() {
         return 0;
     }
-    list_with_ext(pdf_dir, "pdf")
+    list_pdfs(pdf_dirs)
         .iter()
         .filter(|pdf| {
             pdf.file_stem()
@@ -135,10 +135,59 @@ fn unmatched_pdf_count_in(pdf_dir: &Path, download_dir: &Path) -> usize {
         .count()
 }
 
+/// The PDFs in `dirs`, each book once.
+fn list_pdfs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    first_per_stem(dirs.iter().flat_map(|dir| list_with_ext(dir, "pdf")))
+}
+
+/// The indexes in `dirs`, each book once. The user can pick any folder, so a
+/// `.db` that isn't one of our indexes is skipped: it must neither show up as a
+/// book nor hide a downloaded index.
+fn list_indexes(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    first_per_stem(
+        dirs.iter()
+            .flat_map(|dir| list_with_ext(dir, "db"))
+            .filter(|db| is_index(db)),
+    )
+}
+
+/// Keep only the first file for each stem, compared like [`find_by_stem`] does,
+/// so that a book's songs aren't loaded twice.
+fn first_per_stem(files: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    files
+        .filter(|p| {
+            p.file_stem()
+                .is_none_or(|s| seen.insert(s.to_string_lossy().to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+/// Whether `db` has the `songs` table the indexer writes.
+fn is_index(db: &Path) -> bool {
+    open_index(db).is_ok_and(|conn| conn.prepare("SELECT title, page FROM songs").is_ok())
+}
+
+/// Open an index read-only: SQLite's default would create a missing file, and
+/// the folder may be the user's own.
+fn open_index(db: &Path) -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+}
+
 /// Files in `dir` with the given (case-insensitive) extension. Missing dir = none.
 fn list_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            // E.g. macOS privacy settings can deny access to iCloud Drive.
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("cannot read {}: {e}", dir.display());
+            }
+            return Vec::new();
+        }
     };
     entries
         .flatten()
@@ -148,15 +197,15 @@ fn list_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
 }
 
 /// Absolute path of an installed PDF by its stem (case-insensitive), or `None`
-/// if no `<stem>.pdf` is in `pdf_dir`. Setlists store only the stem, so this
-/// turns a setlist entry back into an openable file (PDFs live in `pdf_dir`
+/// if no `<stem>.pdf` is in `pdf_dirs`. Setlists store only the stem, so this
+/// turns a setlist entry back into an openable file (PDFs live in `pdf_dirs`
 /// only; `download_dir` holds just `.db` indexes).
 pub fn resolve_pdf(stem: &str) -> Option<PathBuf> {
-    resolve_pdf_in(&storage::pdf_dir(), stem)
+    resolve_pdf_in(&storage::pdf_dirs(), stem)
 }
 
-fn resolve_pdf_in(pdf_dir: &Path, stem: &str) -> Option<PathBuf> {
-    let pdfs = list_with_ext(pdf_dir, "pdf");
+fn resolve_pdf_in(pdf_dirs: &[PathBuf], stem: &str) -> Option<PathBuf> {
+    let pdfs = list_pdfs(pdf_dirs);
     find_by_stem(&pdfs, stem).map(Path::to_path_buf)
 }
 
@@ -173,7 +222,7 @@ fn find_by_stem<'a>(files: &'a [PathBuf], stem: &str) -> Option<&'a Path> {
 }
 
 fn read_songs(db_path: &Path, pdf: &Path, stem: &str) -> Result<Vec<Song>> {
-    let conn = Connection::open(db_path)?;
+    let conn = open_index(db_path)?;
     let mut stmt = conn.prepare("SELECT title, page FROM songs")?;
     let rows = stmt.query_map([], |r| {
         let title: String = r.get(0)?;
@@ -261,7 +310,7 @@ mod tests {
         // A downloaded .db with no PDF is ignored.
         write_db(&dl.join("Ghost.db"), &[("Nope", 1)]);
 
-        let songs = load_library_from(&pdfs, &dl).unwrap();
+        let songs = load_library_from(&[pdfs], &dl).unwrap();
         assert_eq!(songs.len(), 2);
 
         let blues = search(&songs, "all blues", 10);
@@ -275,6 +324,98 @@ mod tests {
         assert!(so_what[0].file.ends_with("Book Two.PDF"));
 
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn finds_books_in_every_pdf_dir_without_duplicates() {
+        let base = std::env::temp_dir().join(format!("tunecall-dirs-{}", std::process::id()));
+        let local = base.join("pdfs");
+        let chosen = base.join("chosen");
+        let dl = base.join("downloaded");
+        for dir in [&local, &chosen, &dl] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+
+        // In both PDF dirs (case differs) -> loaded once, from the first.
+        std::fs::write(local.join("Both.PDF"), b"%PDF-1.4").unwrap();
+        std::fs::write(chosen.join("both.pdf"), b"%PDF-1.4").unwrap();
+        write_db(&dl.join("both.db"), &[("All Blues", 1)]);
+
+        // Only in the second one -> found there.
+        std::fs::write(chosen.join("shared.pdf"), b"%PDF-1.4").unwrap();
+        write_db(&dl.join("shared.db"), &[("So What", 5)]);
+
+        // A dir that doesn't exist is skipped.
+        let dirs = [local.clone(), base.join("missing"), chosen.clone()];
+
+        let songs = load_library_from(&dirs, &dl).unwrap();
+        let files: Vec<_> = search(&songs, "", 10).iter().map(|s| &s.file).collect();
+        assert_eq!(files, [&local.join("Both.PDF"), &chosen.join("shared.pdf")]);
+
+        assert!(list_books_from(&dirs, &dl).iter().all(|b| b.has_pdf));
+        assert_eq!(
+            resolve_pdf_in(&dirs, "shared"),
+            Some(chosen.join("shared.pdf"))
+        );
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn unrelated_db_is_not_a_book_and_hides_no_index() {
+        let base = std::env::temp_dir().join(format!("tunecall-foreign-{}", std::process::id()));
+        let pdfs = base.join("pdfs");
+        let dl = base.join("downloaded");
+        std::fs::create_dir_all(&pdfs).unwrap();
+        std::fs::create_dir_all(&dl).unwrap();
+
+        // Same name as a book, but some other application's database.
+        std::fs::write(pdfs.join("book.pdf"), b"%PDF-1.4").unwrap();
+        write_db(&dl.join("book.db"), &[("So What", 5)]);
+        for name in ["book.db", "photos.db"] {
+            let conn = Connection::open(pdfs.join(name)).unwrap();
+            conn.execute_batch("CREATE TABLE photos(id INTEGER);")
+                .unwrap();
+        }
+
+        let dirs = [pdfs];
+        assert_eq!(load_library_from(&dirs, &dl).unwrap().len(), 1);
+        let books = list_books_from(&dirs, &dl);
+        let names: Vec<_> = books.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["book"]);
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn duplicate_check_and_index_lookup_agree_on_case() {
+        let base = std::env::temp_dir().join(format!("tunecall-case-{}", std::process::id()));
+        let local = base.join("pdfs");
+        let chosen = base.join("chosen");
+        let dl = base.join("downloaded");
+        for dir in [&local, &chosen, &dl] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+
+        // Only ASCII case is ignored: the first PDF matches no index, so it must
+        // not hide the second one, which does.
+        std::fs::write(local.join("Été.pdf"), b"%PDF-1.4").unwrap();
+        std::fs::write(chosen.join("été.pdf"), b"%PDF-1.4").unwrap();
+        write_db(&dl.join("été.db"), &[("Estate", 1)]);
+
+        let songs = load_library_from(&[local, chosen.clone()], &dl).unwrap();
+        assert_eq!(songs.len(), 1);
+        assert_eq!(songs[0].file, chosen.join("été.pdf"));
+
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn opening_an_index_never_creates_it() {
+        let db = std::env::temp_dir().join(format!("tunecall-nodb-{}.db", std::process::id()));
+        std::fs::remove_file(&db).ok();
+        assert!(open_index(&db).is_err());
+        assert!(!db.exists());
     }
 
     #[test]
@@ -296,7 +437,7 @@ mod tests {
         write_db(&pdfs.join("Dup.db"), &[("Song", 1)]);
         write_db(&dl.join("Dup.db"), &[("Song", 1)]);
 
-        let books = list_books_from(&pdfs, &dl);
+        let books = list_books_from(&[pdfs], &dl);
         assert_eq!(books.len(), 3); // Dup, Installed, Missing (sorted)
         assert_eq!(books[0].name, "Dup");
         assert!(!books[0].has_pdf);
@@ -326,7 +467,7 @@ mod tests {
         std::fs::write(pdfs.join("Real Book 1.pdf"), b"%PDF-1.4").unwrap();
         std::fs::write(pdfs.join("other.PDF"), b"%PDF-1.4").unwrap();
 
-        assert_eq!(unmatched_pdf_count_in(&pdfs, &dl), 2);
+        assert_eq!(unmatched_pdf_count_in(&[pdfs], &dl), 2);
 
         std::fs::remove_dir_all(&base).ok();
     }
@@ -339,7 +480,7 @@ mod tests {
         std::fs::write(pdfs.join("realbk1h.pdf"), b"%PDF-1.4").unwrap();
 
         // No index at all: the PDF may well be named right.
-        assert_eq!(unmatched_pdf_count_in(&pdfs, &base.join("downloaded")), 0);
+        assert_eq!(unmatched_pdf_count_in(&[pdfs], &base.join("downloaded")), 0);
 
         std::fs::remove_dir_all(&base).ok();
     }
@@ -363,7 +504,7 @@ mod tests {
         // Untitled: index without a meta table (older DB) -> None, no error.
         write_db(&dl.join("Untitled.db"), &[("Song", 1)]);
 
-        let books = list_books_from(&pdfs, &dl);
+        let books = list_books_from(&[pdfs], &dl);
         assert_eq!(books.len(), 2); // Titled, Untitled (sorted)
         assert_eq!(books[0].name, "Titled");
         assert_eq!(books[0].title.as_deref(), Some("The Real Book, Vol. 1"));
@@ -377,17 +518,18 @@ mod tests {
     fn resolve_pdf_matches_stem_case_insensitively() {
         let dir = std::env::temp_dir().join(format!("tunecall-resolve-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let dirs = [dir.clone()];
         std::fs::write(dir.join("RealBk1h.PDF"), b"%PDF-1.4").unwrap();
 
         assert_eq!(
-            resolve_pdf_in(&dir, "realbk1h"),
+            resolve_pdf_in(&dirs, "realbk1h"),
             Some(dir.join("RealBk1h.PDF"))
         );
         assert_eq!(
-            resolve_pdf_in(&dir, "REALBK1H"),
+            resolve_pdf_in(&dirs, "REALBK1H"),
             Some(dir.join("RealBk1h.PDF"))
         );
-        assert_eq!(resolve_pdf_in(&dir, "missing"), None);
+        assert_eq!(resolve_pdf_in(&dirs, "missing"), None);
 
         std::fs::remove_dir_all(&dir).ok();
     }
