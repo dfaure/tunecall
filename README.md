@@ -98,9 +98,9 @@ fake-book PDFs searchable.
      them over USB into
      `Android/data/com.tunecall.app/files/pdfs/` (choose *File transfer* on
      the device when you plug it in).
-   - **iPad:** in the Files app, go to *On My iPad → TuneCall* and put them
-     there, or copy them from a Mac with Finder (device → *Files* →
-     TuneCall).
+   - **iPad:** in the Files app, copy them into *On My iPad → TuneCall*. Or
+     connect the iPad to a Mac, select it in Finder, open the *Files* tab and
+     drag them onto TuneCall.
    - **Desktop:** copy them into `<data-dir>/pdfs/` (see above).
 3. Tap **Reload** (Import does this by itself). The book changes from
    "PDF missing" to "installed", and its songs become searchable.
