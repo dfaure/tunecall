@@ -6,6 +6,7 @@
 # Places (all git-ignored: *.so, *.dylib, **/jniLibs — re-run this per machine):
 #   Android arm64-v8a   -> app/src/main/jniLibs/arm64-v8a/libpdfium.so (into the APK)
 #   Desktop Linux x64   -> ./libpdfium.so at the repo root (loader checks ./ first)
+#   Desktop macOS       -> ./libpdfium.dylib at the repo root (Apple silicon + Intel)
 #   iOS simulator arm64 -> ios/libpdfium-simulator.dylib (Xcode embeds it in the .app)
 #   iOS device arm64    -> ios/libpdfium-device.dylib    (Xcode embeds it in the .app)
 #
@@ -19,7 +20,7 @@
 #
 # Source: https://github.com/bblanchon/pdfium-binaries (PDFium, BSD-3-Clause).
 #
-# Usage: ./fetch-pdfium.sh [android|linux|ios-simulator|ios-device|ios|all]
+# Usage: ./fetch-pdfium.sh [android|linux|macos|ios-simulator|ios-device|ios|all]
 #        (default: all; `ios` is an alias for `ios-simulator`)
 set -euo pipefail
 
@@ -50,8 +51,8 @@ fetch() {
 
 target="${1:-all}"
 case "$target" in
-  android | linux | ios-simulator | ios-device | ios | all) ;;
-  *) echo "usage: $0 [android|linux|ios-simulator|ios-device|ios|all]" >&2; exit 2 ;;
+  android | linux | macos | ios-simulator | ios-device | ios | all) ;;
+  *) echo "usage: $0 [android|linux|macos|ios-simulator|ios-device|ios|all]" >&2; exit 2 ;;
 esac
 
 if [[ "$target" == android || "$target" == all ]]; then
@@ -59,6 +60,9 @@ if [[ "$target" == android || "$target" == all ]]; then
 fi
 if [[ "$target" == linux || "$target" == all ]]; then
   fetch pdfium-linux-x64 "${ROOT}/libpdfium.so"
+fi
+if [[ "$target" == macos || "$target" == all ]]; then
+  fetch pdfium-mac-univ "${ROOT}/libpdfium.dylib" libpdfium.dylib
 fi
 # `all` fetches the iOS *simulator* dylib (the dev-machine default). The device
 # dylib is a separate, larger download, fetched only when explicitly asked for
