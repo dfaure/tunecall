@@ -53,6 +53,7 @@ does not require it, but running does. Get a prebuilt binary from
 either install it system-wide or drop it next to the executable:
 
 - Linux: `libpdfium.so`   Windows: `pdfium.dll`   macOS: `libpdfium.dylib`
+  (`./fetch-pdfium.sh linux` or `./fetch-pdfium.sh macos` downloads it)
 - Android: place `libpdfium.so` for each ABI under `app/src/main/jniLibs/<abi>/`
   so Gradle packages it into the APK.
 
