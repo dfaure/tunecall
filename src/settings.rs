@@ -2,7 +2,7 @@
 //! (`storage::settings_path`). Same load/save shape as `setlist`: a missing or
 //! corrupt file falls back to defaults so a bad file never blocks the app.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,9 @@ pub struct Settings {
     /// black-on-white). Only affects the viewer's page image; the rest of the
     /// app follows the system light/dark theme.
     pub viewer_inverted: bool,
+    /// Folder with the user's PDFs, picked with "Choose folder…" (desktop only).
+    /// Searched in addition to the app's own folder, see `storage::pdf_dirs`.
+    pub pdf_folder: Option<PathBuf>,
 }
 
 /// Load the settings. A missing file means "defaults"; a corrupt or unreadable
@@ -77,6 +80,7 @@ mod tests {
         let s = Settings {
             file_logging: true,
             viewer_inverted: true,
+            pdf_folder: Some(PathBuf::from("/music/Fake Books")),
         };
         save_to(&path, &s).unwrap();
         assert_eq!(load_from(&path), s);
